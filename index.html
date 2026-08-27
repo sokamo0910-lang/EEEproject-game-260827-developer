@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>学術実験用パフォーマンス測定タスク</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      background-color: #0b0b0b;
+      color: #fff;
+      font-family: sans-serif;
+      overflow: hidden;
+    }
+    
+    #game-stage {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      background-color: #161616;
+      overflow: hidden;
+    }
+
+    #center-cross {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 56px;
+      color: rgba(255, 255, 255, 0.25);
+      pointer-events: none;
+      z-index: 5;
+      font-weight: bold;
+    }
+
+    #ui-bar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      padding: 15px 25px;
+      background: rgba(0, 0, 0, 0.85);
+      display: flex;
+      justify-content: space-between;
+      font-size: 20px;
+      font-weight: bold;
+      z-index: 10;
+      border-bottom: 1px solid #333;
+    }
+
+    .target {
+      position: absolute;
+      width: 95px;
+      height: 95px;
+      cursor: pointer;
+      transform: translate(-50%, -50%);
+      touch-action: manipulation;
+    }
+    .circle {
+      background-color: #ff4d4d;
+      border-radius: 50%;
+      box-shadow: 0 0 16px #ff4d4d;
+    }
+    .square {
+      background-color: #ff4d4d;
+      border-radius: 0%;
+      box-shadow: 0 0 16px #ff4d4d;
+    }
+
+    .screen-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0, 0, 0, 0.95);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+      text-align: center;
+      padding: 20px;
+    }
+
+    button {
+      padding: 15px 35px;
+      font-size: 20px;
+      background-color: #28a745;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      margin-top: 15px;
+      font-weight: bold;
+    }
+    button:active { background-color: #1e7e34; }
+    
+    button.btn-csv {
+      background-color: #007bff;
+    }
+    button.btn-csv:active { background-color: #0056b3; }
+
+    table.result-table {
+      width: 80%;
+      max-width: 700px;
+      margin: 20px auto;
+      border-collapse: collapse;
+      color: white;
+      font-size: 16px;
+    }
+    table.result-table th, table.result-table td {
+      border: 1px solid #555;
+      padding: 10px 15px;
+      text-align: center;
+    }
+    table.result-table th { background-color: #222; }
+  </style>
+</head>
+<body>
+
+<!-- BGM音源の読み込み -->
+<audio id="bgm" loop preload="auto">
+  <source src="bgm.mp3" type="audio/mp3">
+</audio>
+
+<div id="game-stage">
+  <div id="center-cross">＋</div>
+
+  <div id="ui-bar">
+    <div>
+      <span id="round-indicator" style="color:#00d2ff; margin-right:15px;">[ 1回目 ]</span>
+      残り時間: <span id="timer">60</span>s
+    </div>
+    <div>成功: <span id="succ-count">0</span> | 失敗: <span id="fail-count">0</span></div>
+  </div>
+
+  <!-- スタート画面（待機画面） -->
+  <div id="start-screen" class="screen-overlay">
+    <h2>パフォーマンス測定実験</h2>
+    <p style="font-size: 17px; max-width: 650px; line-height: 1.6; color: #ccc;">
+      【ルール】<br>
+      1. 中央の<b>「＋」</b>から目を離さずにプレイしてください。<br>
+      2. <span style="color:#ff4d4d;">赤丸</span> は人差し指で素早くタップ（成功）。<br>
+      3. <span style="color:#ff4d4d;">赤四角</span> は絶対に押さない（失敗）。<br>
+      ※実験は連続して <b>3回</b> 行われます。
+    </p>
+    <p style="color: #00d2ff; font-size: 14px; margin-top: 10px;"></p>
+    <button onclick="initGame()">全画面で実験を開始する</button>
+  </div>
+
+  <!-- 小リザルト画面 (1・2回目終了時) -->
+  <div id="intermission-screen" class="screen-overlay" style="display: none;">
+    <h2><span id="inter-round">1</span>回目 終了</h2>
+    <div style="font-size: 34px; color: #ffc107; margin: 12px 0; font-weight:bold;">スコア: <span id="inter-score">0</span></div>
+    <div style="font-size: 18px; color: #4CAF50;">成功 (丸): <span id="inter-succ">0</span> 回</div>
+    <div style="font-size: 18px; color: #F44336; margin-bottom: 12px;">失敗 (四角): <span id="inter-fail">0</span> 回</div>
+    <p style="color: #aaa; font-size: 15px;">指示があるまでそのままお待ちください。</p>
+    <button onclick="startNextRound()">次のプレイへ進む</button>
+  </div>
+
+  <!-- 全体リザルト画面 (3回目終了時) -->
+  <div id="final-result-screen" class="screen-overlay" style="display: none;">
+    <h2 style="margin-bottom: 5px;">全3回 実験終了</h2>
+    <p style="color: #aaa; font-size: 14px; margin-top:0;">以下のデータを記録用紙・フォームに正しく転記してください。</p>
+    <table class="result-table" id="final-table">
+      <thead>
+        <tr>
+          <th>回数</th>
+          <th>スコア</th>
+          <th>成功(丸)</th>
+          <th>失敗(四角)</th>
+          <th>1回目からの変化率</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <div>
+      <button class="btn-csv" onclick="downloadCSV()">CSVログを出力する</button>
+      <button onclick="location.reload()" style="margin-left: 10px;">最初に戻る (リセット)</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const GAME_DURATION = 60;
+
+  const MASTER_PATTERNS = {
+    1: [
+      { left: { type: "丸", x: 0.22, y: 0.35 }, right: { type: "四角", x: 0.78, y: 0.65 } },
+      { left: { type: "丸", x: 0.15, y: 0.70 }, right: { type: "丸",   x: 0.85, y: 0.30 } },
+      { left: { type: "四角", x: 0.30, y: 0.50 }, right: { type: "丸",   x: 0.65, y: 0.80 } },
+      { left: { type: "丸", x: 0.25, y: 0.25 }, right: { type: "丸",   x: 0.70, y: 0.40 } },
+      { left: { type: "四角", x: 0.18, y: 0.80 }, right: { type: "四角", x: 0.82, y: 0.20 } },
+      { left: { type: "丸", x: 0.32, y: 0.60 }, right: { type: "丸",   x: 0.60, y: 0.55 } },
+      { left: { type: "丸", x: 0.12, y: 0.40 }, right: { type: "四角", x: 0.88, y: 0.75 } },
+      { left: { type: "四角", x: 0.28, y: 0.30 }, right: { type: "丸",   x: 0.75, y: 0.50 } },
+      { left: { type: "丸", x: 0.20, y: 0.50 }, right: { type: "丸",   x: 0.80, y: 0.60 } },
+      { left: { type: "丸", x: 0.35, y: 0.20 }, right: { type: "四角", x: 0.65, y: 0.30 } },
+      { left: { type: "丸", x: 0.15, y: 0.80 }, right: { type: "丸",   x: 0.85, y: 0.70 } },
+      { left: { type: "四角", x: 0.25, y: 0.60 }, right: { type: "丸",   x: 0.70, y: 0.20 } },
+      { left: { type: "丸", x: 0.10, y: 0.30 }, right: { type: "四角", x: 0.90, y: 0.40 } },
+      { left: { type: "丸", x: 0.30, y: 0.70 }, right: { type: "丸",   x: 0.60, y: 0.85 } },
+      { left: { type: "四角", x: 0.22, y: 0.45 }, right: { type: "丸",   x: 0.78, y: 0.55 } },
+      { left: { type: "丸", x: 0.18, y: 0.25 }, right: { type: "四角", x: 0.82, y: 0.75 } },
+      { left: { type: "丸", x: 0.35, y: 0.40 }, right: { type: "丸",   x: 0.65, y: 0.20 } },
+      { left: { type: "丸", x: 0.12, y: 0.60 }, right: { type: "丸",   x: 0.88, y: 0.35 } },
+      { left: { type: "四角", x: 0.28, y: 0.75 }, right: { type: "四角", x: 0.72, y: 0.65 } },
+      { left: { type: "丸", x: 0.20, y: 0.35 }, right: { type: "丸",   x: 0.80, y: 0.45 } },
+      { left: { type: "丸", x: 0.32, y: 0.80 }, right: { type: "丸",   x: 0.68, y: 0.30 } },
+      { left: { type: "四角", x: 0.15, y: 0.45 }, right: { type: "丸",   x: 0.85, y: 0.55 } },
+      { left: { type: "丸", x: 0.25, y: 0.55 }, right: { type: "四角", x: 0.75, y: 0.35 } },
+      { left: { type: "丸", x: 0.10, y: 0.70 }, right: { type: "丸",   x: 0.90, y: 0.60 } },
+      { left: { type: "丸", x: 0.30, y: 0.30 }, right: { type: "丸",   x: 0.60, y: 0.70 } },
+      { left: { type: "四角", x: 0.22, y: 0.65 }, right: { type: "四角", x: 0.78, y: 0.25 } },
+      { left: { type: "丸", x: 0.18, y: 0.50 }, right: { type: "丸",   x: 0.82, y: 0.80 } },
+      { left: { type: "丸", x: 0.35, y: 0.60 }, right: { type: "丸",   x: 0.65, y: 0.45 } },
+      { left: { type: "丸", x: 0.12, y: 0.20 }, right: { type: "四角", x: 0.88, y: 0.80 } },
+      { left: { type: "四角", x: 0.28, y: 0.40 }, right: { type: "丸",   x: 0.72, y: 0.30 } },
+      { left: { type: "丸", x: 0.20, y: 0.70 }, right: { type: "丸",   x: 0.80, y: 0.20 } },
+      { left: { type: "丸", x: 0.32, y: 0.35 }, right: { type: "四角", x: 0.68, y: 0.75 } },
+      { left: { type: "丸", x: 0.15, y: 0.55 }, right: { type: "丸",   x: 0.85, y: 0.45 } },
+      { left: { type: "四角", x: 0.25, y: 0.30 }, right: { type: "丸",   x: 0.75, y: 0.60 } },
+      { left: { type: "丸", x: 0.10, y: 0.50 }, right: { type: "四角", x: 0.90, y: 0.30 } },
+      { left: { type: "丸", x: 0.30, y: 0.80 }, right: { type: "丸",   x: 0.60, y: 0.35 } },
+      { left: { type: "丸", x: 0.22, y: 0.25 }, right: { type: "丸",   x: 0.78, y: 0.70 } },
+      { left: { type: "四角", x: 0.18, y: 0.70 }, right: { type: "四角", x: 0.82, y: 0.50 } },
+      { left: { type: "丸", x: 0.35, y: 0.45 }, right: { type: "丸",   x: 0.65, y: 0.55 } },
+      { left: { type: "丸", x: 0.12, y: 0.40 }, right: { type: "丸",   x: 0.88, y: 0.25 } }
+    ],
+    2: [
+      { left: { type: "丸", x: 0.18, y: 0.80 }, right: { type: "丸",   x: 0.82, y: 0.20 } },
+      { left: { type: "四角", x: 0.32, y: 0.40 }, right: { type: "丸",   x: 0.68, y: 0.60 } },
+      { left: { type: "丸", x: 0.25, y: 0.30 }, right: { type: "四角", x: 0.75, y: 0.70 } },
+      { left: { type: "丸", x: 0.12, y: 0.60 }, right: { type: "丸",   x: 0.85, y: 0.35 } },
+      { left: { type: "丸", x: 0.28, y: 0.75 }, right: { type: "四角", x: 0.62, y: 0.25 } },
+      { left: { type: "四角", x: 0.20, y: 0.25 }, right: { type: "丸",   x: 0.80, y: 0.80 } },
+      { left: { type: "丸", x: 0.35, y: 0.55 }, right: { type: "丸",   x: 0.58, y: 0.45 } },
+      { left: { type: "丸", x: 0.15, y: 0.40 }, right: { type: "四角", x: 0.85, y: 0.50 } },
+      { left: { type: "四角", x: 0.30, y: 0.70 }, right: { type: "丸",   x: 0.70, y: 0.30 } },
+      { left: { type: "丸", x: 0.22, y: 0.20 }, right: { type: "丸",   x: 0.78, y: 0.85 } },
+      { left: { type: "丸", x: 0.10, y: 0.50 }, right: { type: "丸",   x: 0.90, y: 0.40 } },
+      { left: { type: "四角", x: 0.27, y: 0.60 }, right: { type: "四角", x: 0.73, y: 0.35 } },
+      { left: { type: "丸", x: 0.33, y: 0.30 }, right: { type: "丸",   x: 0.65, y: 0.75 } },
+      { left: { type: "丸", x: 0.16, y: 0.75 }, right: { type: "丸",   x: 0.84, y: 0.25 } },
+      { left: { type: "四角", x: 0.24, y: 0.45 }, right: { type: "丸",   x: 0.76, y: 0.55 } },
+      { left: { type: "丸", x: 0.12, y: 0.30 }, right: { type: "四角", x: 0.88, y: 0.70 } },
+      { left: { type: "丸", x: 0.30, y: 0.50 }, right: { type: "丸",   x: 0.60, y: 0.20 } },
+      { left: { type: "丸", x: 0.20, y: 0.65 }, right: { type: "丸",   x: 0.80, y: 0.45 } },
+      { left: { type: "四角", x: 0.35, y: 0.80 }, right: { type: "四角", x: 0.65, y: 0.35 } },
+      { left: { type: "丸", x: 0.15, y: 0.25 }, right: { type: "丸",   x: 0.85, y: 0.80 } },
+      { left: { type: "丸", x: 0.28, y: 0.40 }, right: { type: "丸",   x: 0.72, y: 0.65 } },
+      { left: { type: "四角", x: 0.22, y: 0.70 }, right: { type: "丸",   x: 0.78, y: 0.30 } },
+      { left: { type: "丸", x: 0.18, y: 0.55 }, right: { type: "四角", x: 0.82, y: 0.45 } },
+      { left: { type: "丸", x: 0.32, y: 0.20 }, right: { type: "丸",   x: 0.68, y: 0.80 } },
+      { left: { type: "丸", x: 0.10, y: 0.45 }, right: { type: "丸",   x: 0.90, y: 0.55 } },
+      { left: { type: "四角", x: 0.25, y: 0.80 }, right: { type: "四角", x: 0.75, y: 0.20 } },
+      { left: { type: "丸", x: 0.14, y: 0.35 }, right: { type: "丸",   x: 0.86, y: 0.65 } },
+      { left: { type: "丸", x: 0.29, y: 0.60 }, right: { type: "丸",   x: 0.61, y: 0.40 } },
+      { left: { type: "丸", x: 0.21, y: 0.25 }, right: { type: "四角", x: 0.79, y: 0.75 } },
+      { left: { type: "四角", x: 0.34, y: 0.45 }, right: { type: "丸",   x: 0.66, y: 0.55 } },
+      { left: { type: "丸", x: 0.16, y: 0.65 }, right: { type: "丸",   x: 0.84, y: 0.35 } },
+      { left: { type: "丸", x: 0.26, y: 0.50 }, right: { type: "四角", x: 0.74, y: 0.30 } },
+      { left: { type: "丸", x: 0.11, y: 0.40 }, right: { type: "丸",   x: 0.89, y: 0.80 } },
+      { left: { type: "四角", x: 0.23, y: 0.75 }, right: { type: "丸",   x: 0.77, y: 0.25 } },
+      { left: { type: "丸", x: 0.31, y: 0.35 }, right: { type: "四角", x: 0.69, y: 0.65 } },
+      { left: { type: "丸", x: 0.19, y: 0.55 }, right: { type: "丸",   x: 0.81, y: 0.45 } },
+      { left: { type: "丸", x: 0.27, y: 0.20 }, right: { type: "丸",   x: 0.73, y: 0.80 } },
+      { left: { type: "四角", x: 0.13, y: 0.50 }, right: { type: "四角", x: 0.87, y: 0.50 } },
+      { left: { type: "丸", x: 0.35, y: 0.70 }, right: { type: "丸",   x: 0.63, y: 0.30 } },
+      { left: { type: "丸", x: 0.17, y: 0.30 }, right: { type: "丸",   x: 0.83, y: 0.70 } }
+    ],
+    3: [
+      { left: { type: "四角", x: 0.28, y: 0.30 }, right: { type: "丸",   x: 0.72, y: 0.70 } },
+      { left: { type: "丸", x: 0.15, y: 0.65 }, right: { type: "丸",   x: 0.85, y: 0.25 } },
+      { left: { type: "丸", x: 0.30, y: 0.80 }, right: { type: "四角", x: 0.65, y: 0.40 } },
+      { left: { type: "四角", x: 0.12, y: 0.25 }, right: { type: "丸",   x: 0.88, y: 0.80 } },
+      { left: { type: "丸", x: 0.22, y: 0.50 }, right: { type: "四角", x: 0.78, y: 0.30 } },
+      { left: { type: "丸", x: 0.35, y: 0.20 }, right: { type: "丸",   x: 0.60, y: 0.75 } },
+      { left: { type: "四角", x: 0.18, y: 0.70 }, right: { type: "丸",   x: 0.82, y: 0.50 } },
+      { left: { type: "丸", x: 0.25, y: 0.35 }, right: { type: "丸",   x: 0.75, y: 0.45 } },
+      { left: { type: "丸", x: 0.10, y: 0.60 }, right: { type: "四角", x: 0.90, y: 0.40 } },
+      { left: { type: "四角", x: 0.32, y: 0.55 }, right: { type: "丸",   x: 0.68, y: 0.25 } },
+      { left: { type: "丸", x: 0.20, y: 0.75 }, right: { type: "丸",   x: 0.80, y: 0.65 } },
+      { left: { type: "丸", x: 0.14, y: 0.30 }, right: { type: "丸",   x: 0.86, y: 0.85 } },
+      { left: { type: "四角", x: 0.27, y: 0.45 }, right: { type: "四角", x: 0.73, y: 0.55 } },
+      { left: { type: "丸", x: 0.33, y: 0.65 }, right: { type: "丸",   x: 0.63, y: 0.35 } },
+      { left: { type: "丸", x: 0.16, y: 0.50 }, right: { type: "丸",   x: 0.84, y: 0.20 } },
+      { left: { type: "丸", x: 0.24, y: 0.20 }, right: { type: "四角", x: 0.76, y: 0.80 } },
+      { left: { type: "四角", x: 0.11, y: 0.75 }, right: { type: "丸",   x: 0.89, y: 0.30 } },
+      { left: { type: "丸", x: 0.29, y: 0.35 }, right: { type: "丸",   x: 0.61, y: 0.70 } },
+      { left: { type: "丸", x: 0.21, y: 0.85 }, right: { type: "丸",   x: 0.79, y: 0.40 } },
+      { left: { type: "丸", x: 0.34, y: 0.40 }, right: { type: "四角", x: 0.66, y: 0.60 } },
+      { left: { type: "丸", x: 0.13, y: 0.55 }, right: { type: "丸",   x: 0.87, y: 0.45 } },
+      { left: { type: "四角", x: 0.26, y: 0.25 }, right: { type: "丸",   x: 0.74, y: 0.75 } },
+      { left: { type: "丸", x: 0.19, y: 0.70 }, right: { type: "丸",   x: 0.81, y: 0.35 } },
+      { left: { type: "丸", x: 0.31, y: 0.50 }, right: { type: "四角", x: 0.69, y: 0.20 } },
+      { left: { type: "丸", x: 0.15, y: 0.40 }, right: { type: "丸",   x: 0.85, y: 0.80 } },
+      { left: { type: "四角", x: 0.22, y: 0.60 }, right: { type: "丸",   x: 0.78, y: 0.50 } },
+      { left: { type: "丸", x: 0.30, y: 0.30 }, right: { type: "丸",   x: 0.70, y: 0.65 } },
+      { left: { type: "丸", x: 0.17, y: 0.80 }, right: { type: "四角", x: 0.83, y: 0.35 } },
+      { left: { type: "丸", x: 0.35, y: 0.55 }, right: { type: "丸",   x: 0.65, y: 0.25 } },
+      { left: { type: "四角", x: 0.12, y: 0.45 }, right: { type: "丸",   x: 0.88, y: 0.75 } },
+      { left: { type: "丸", x: 0.23, y: 0.35 }, right: { type: "丸",   x: 0.77, y: 0.55 } },
+      { left: { type: "丸", x: 0.28, y: 0.70 }, right: { type: "四角", x: 0.72, y: 0.30 } },
+      { left: { type: "丸", x: 0.14, y: 0.25 }, right: { type: "丸",   x: 0.86, y: 0.60 } },
+      { left: { type: "四角", x: 0.32, y: 0.40 }, right: { type: "丸",   x: 0.68, y: 0.80 } },
+      { left: { type: "丸", x: 0.20, y: 0.65 }, right: { type: "四角", x: 0.80, y: 0.45 } },
+      { left: { type: "丸", x: 0.36, y: 0.30 }, right: { type: "丸",   x: 0.64, y: 0.70 } },
+      { left: { type: "丸", x: 0.11, y: 0.50 }, right: { type: "丸",   x: 0.89, y: 0.35 } },
+      { left: { type: "四角", x: 0.25, y: 0.75 }, right: { type: "四角", x: 0.75, y: 0.25 } },
+      { left: { type: "丸", x: 0.18, y: 0.35 }, right: { type: "丸",   x: 0.82, y: 0.75 } },
+      { left: { type: "丸", x: 0.29, y: 0.60 }, right: { type: "丸",   x: 0.71, y: 0.45 } }
+    ]
+  };
+
+  let currentRound = 1;
+  let roundResults = [];
+  let timer = GAME_DURATION;
+  let successCount = 0;
+  let failCount = 0;
+  let blankClickCount = 0;
+  let spawnIndex = 0;
+  let isGaming = false;
+
+  // CSVログ用のデータ配列
+  let detailedLogs = [];
+  let currentSpawnLog = null;
+
+  let timerInterval = null;
+  let gameTimeout = null;
+  let currentTargetTimeouts = [];
+
+  const stage = document.getElementById('game-stage');
+  const timerEl = document.getElementById('timer');
+  const succEl = document.getElementById('succ-count');
+  const failEl = document.getElementById('fail-count');
+  const roundIndicator = document.getElementById('round-indicator');
+
+  // --- BGM制御 ---
+  const bgm = document.getElementById('bgm');
+  let isBgmStarted = false;
+
+  function playBGM() {
+    if (!isBgmStarted) {
+      bgm.volume = 0.4;
+      bgm.play().then(() => {
+        isBgmStarted = true;
+      }).catch(error => {
+        console.log("BGM再生制限:", error);
+      });
+    }
+  }
+
+  // 待機画面のタップでBGM開始
+  const startScreen = document.getElementById('start-screen');
+  startScreen.addEventListener('pointerdown', () => {
+    playBGM();
+  });
+
+  // 空白タップ（ターゲット外のタップ）の記録
+  stage.addEventListener('pointerdown', (e) => {
+    if (!isGaming) return;
+    if (e.target.id === 'game-stage' || e.target.id === 'center-cross') {
+      blankClickCount++;
+      if (currentSpawnLog) {
+        currentSpawnLog.blankClicks++;
+      }
+    }
+  });
+
+  // 表示時間計算（60秒で 900ms -> 250ms へ線形変化）
+  function getCurrentDifficulty(timeLeft) {
+    const progress = (GAME_DURATION - timeLeft) / GAME_DURATION;
+    const lifetime = Math.round(900 - (650 * progress));
+    const interval = lifetime + 200; // 200msの余白
+    return { lifetime, interval };
+  }
+
+  function initGame() {
+    playBGM(); // 未再生の場合のフォールバック
+
+    if (document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    } else if (document.documentElement.webkitRequestFullscreen) {
+      document.documentElement.webkitRequestFullscreen();
+    }
+
+    document.getElementById('start-screen').style.display = 'none';
+    currentRound = 1;
+    roundResults = [];
+    detailedLogs = [];
+    startActiveGame();
+  }
+
+  function startNextRound() {
+    document.getElementById('intermission-screen').style.display = 'none';
+    currentRound++;
+    startActiveGame();
+  }
+
+  function startActiveGame() {
+    timer = GAME_DURATION;
+    successCount = 0;
+    failCount = 0;
+    blankClickCount = 0;
+    spawnIndex = 0;
+    isGaming = true;
+
+    succEl.textContent = successCount;
+    failEl.textContent = failCount;
+    timerEl.textContent = timer;
+    roundIndicator.textContent = `[ ${currentRound}回目 ]`;
+
+    timerInterval = setInterval(() => {
+      timer--;
+      timerEl.textContent = timer;
+
+      if (timer <= 0) endRound();
+    }, 1000);
+
+    scheduleNextSpawn();
+  }
+
+  function scheduleNextSpawn() {
+    if (!isGaming) return;
+    const diff = getCurrentDifficulty(timer);
+    spawnTargets(diff.lifetime);
+    gameTimeout = setTimeout(scheduleNextSpawn, diff.interval);
+  }
+
+  function spawnTargets(lifetime) {
+    clearCurrentTargets();
+
+    const patternList = MASTER_PATTERNS[currentRound];
+    const dataData = patternList[spawnIndex % patternList.length];
+    spawnIndex++;
+
+    currentSpawnLog = {
+      round: currentRound,
+      spawnIndex: spawnIndex,
+      targetTypes: `${dataData.left.type}/${dataData.right.type}`,
+      lifetimeMs: lifetime,
+      successes: 0,
+      failures: 0,
+      blankClicks: 0
+    };
+    detailedLogs.push(currentSpawnLog);
+
+    createSingleTarget(dataData.left);
+    createSingleTarget(dataData.right);
+
+    const timeoutId = setTimeout(() => {
+      clearCurrentTargets();
+    }, lifetime);
+    currentTargetTimeouts.push(timeoutId);
+  }
+
+  function createSingleTarget(data) {
+    const target = document.createElement('div');
+    target.className = `target ${data.type === '丸' ? 'circle' : 'square'}`;
+    target.dataset.type = data.type;
+
+    const absoluteX = window.innerWidth * data.x;
+    const absoluteY = window.innerHeight * data.y;
+
+    target.style.left = `${absoluteX}px`;
+    target.style.top = `${absoluteY}px`;
+
+    target.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      if (!isGaming) return;
+
+      if (target.dataset.type === '丸') {
+        successCount++;
+        succEl.textContent = successCount;
+        if (currentSpawnLog) currentSpawnLog.successes++;
+      } else {
+        failCount++;
+        failEl.textContent = failCount;
+        if (currentSpawnLog) currentSpawnLog.failures++;
+      }
+      target.remove();
+    });
+
+    stage.appendChild(target);
+  }
+
+  function clearCurrentTargets() {
+    currentTargetTimeouts.forEach(id => clearTimeout(id));
+    currentTargetTimeouts = [];
+    const existingTargets = stage.querySelectorAll('.target');
+    existingTargets.forEach(t => t.remove());
+  }
+
+  function endRound() {
+    isGaming = false;
+    clearInterval(timerInterval);
+    if (gameTimeout) clearTimeout(gameTimeout);
+    clearCurrentTargets();
+
+    let score = (successCount * 100) - (failCount * 150);
+    if (score < 0) score = 0;
+
+    roundResults.push({
+      round: currentRound,
+      score: score,
+      succ: successCount,
+      fail: failCount,
+      blank: blankClickCount
+    });
+
+    if (currentRound < 3) {
+      document.getElementById('inter-round').textContent = currentRound;
+      document.getElementById('inter-score').textContent = score;
+      document.getElementById('inter-succ').textContent = successCount;
+      document.getElementById('inter-fail').textContent = failCount;
+      document.getElementById('intermission-screen').style.display = 'flex';
+    } else {
+      if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+      showFinalResult();
+    }
+  }
+
+  function showFinalResult() {
+    const tbody = document.querySelector('#final-table tbody');
+    tbody.innerHTML = '';
+
+    const baseScore = roundResults[0].score;
+
+    roundResults.forEach(res => {
+      let rateText = "-";
+      if (res.round > 1) {
+        if (baseScore > 0) {
+          const rate = ((res.score - baseScore) / baseScore) * 100;
+          rateText = (rate >= 0 ? "+" : "") + rate.toFixed(1) + "%";
+        } else {
+          rateText = res.score > 0 ? "+∞%" : "0.0%";
+        }
+      }
+
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>第 ${res.round} 回</td>
+        <td style="font-weight:bold; color:#ffc107;">${res.score}</td>
+        <td>${res.succ}</td>
+        <td>${res.fail}</td>
+        <td style="color: #00d2ff; font-weight:bold;">${rateText}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+
+    document.getElementById('final-result-screen').style.display = 'flex';
+  }
+
+  // CSVログダウンロード処理
+  function downloadCSV() {
+    let csvContent = "\uFEFF"; // UTF-8 BOM
+    csvContent += "実験回数,表示回数,ターゲット種類,表示時間(ms),成功数,失敗数,空白タップ数\n";
+
+    detailedLogs.forEach(log => {
+      csvContent += `${log.round},${log.spawnIndex},"${log.targetTypes}",${log.lifetimeMs},${log.successes},${log.failures},${log.blankClicks}\n`;
+    });
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    
+    const now = new Date();
+    const timestamp = now.getFullYear() +
+      String(now.getMonth() + 1).padStart(2, '0') +
+      String(now.getDate()).padStart(2, '0') + "_" +
+      String(now.getHours()).padStart(2, '0') +
+      String(now.getMinutes()).padStart(2, '0');
+
+    link.setAttribute("href", url);
+    link.setAttribute("download", `experiment_log_${timestamp}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+</script>
+
+</body>
+</html>
